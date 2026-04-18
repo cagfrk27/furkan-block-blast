@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Block Blast Pro - Furkan Game Studio</title>
+    <style>
+        :root {
+            --bg-color: #0c0d14;
+            --panel-color: #1e1f2b;
+            --accent-color: #00e5ff;
+            --text-main: #ffffff;
+            --text-dim: #8a8a9d;
+        }
+
+        body {
+            margin: 0; padding: 0; background-color: var(--bg-color);
+            display: flex; flex-direction: column; align-items: center;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text-main); overflow: hidden; touch-action: none; user-select: none;
+        }
+
+        /* --- ÜST PANEL (UI) --- */
+        #ui-layer {
+            width: 100%; max-width: 400px; padding: 20px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-sizing: border-box; z-index: 10;
+        }
+
+        .logo-area { display: flex; flex-direction: column; }
+        .logo-area h1 { margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px; }
+        .logo-area span { color: var(--accent-color); font-size: 12px; font-weight: bold; letter-spacing: 4px; text-transform: uppercase; }
+
+        .stats-area { display: flex; gap: 20px; }
+        .stat-card { text-align: center; }
+        .stat-label { font-size: 10px; color: var(--text-dim); font-weight: 800; text-transform: uppercase; margin-bottom: 2px; }
+        .stat-value { font-size: 24px; font-weight: 900; }
+
+        /* --- OYUN ALANI --- */
+        #game-wrapper {
+            position: relative;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+            border-radius: 16px;
+            overflow: visible;
+        }
+
+        canvas {
+            display: block; border-radius: 16px;
+            background-color: var(--panel-color);
+            touch-action: none;
+        }
+
+        /* --- EFEKT KATMANLARI --- */
+        #fx-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 5;
+        }
+
+        .combo-msg {
+            position: absolute; width: 100%; text-align: center;
+            font-size: 42px; font-weight: 900; color: #ffeb3b;
+            text-shadow: 0 0 20px rgba(255, 235, 59, 0.5);
+            pointer-events: none; opacity: 0; transform: scale(0.5);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* --- GAME OVER --- */
+        #game-over-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(12, 13, 20, 0.95);
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; border-radius: 16px; backdrop-filter: blur(10px);
+        }
+
+        .go-title { font-size: 40px; font-weight: 900; color: #ff3b30; margin-bottom: 10px; }
+        .go-score { font-size: 24px; margin-bottom: 40px; color: var(--text-dim); }
+        
+        .btn-restart {
+            background: var(--accent-color); color: #000; border: none;
+            padding: 18px 45px; font-size: 18px; font-weight: 900;
+            border-radius: 40px; cursor: pointer; transition: transform 0.2s;
+            box-shadow: 0 10px 25px rgba(0, 229, 255, 0.3);
+        }
+        .btn-restart:hover { transform: scale(1.05); }
+        .btn-restart:active { transform: scale(0.95); }
+
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="logo-area">
+            <h1>FURKAN</h1>
+            <span>Game Studio</span>
+        </div>
+        <div class="stats-area">
+            <div class="stat-card">
+                <div class="stat-label">Score</div>
+                <div id="score-val" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Best</div>
+                <div id="best-val" class="stat-value">0</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-wrapper">
+        <canvas id="mainCanvas"></canvas>
+        <div id="fx-overlay">
+            <div id="combo-text" class="combo-msg">AMAZING!</div>
+        </div>
+        <div id="game-over-screen">
+            <div class="go-title">OUT OF MOVES</div>
+            <div id="final-score" class="go-score">Score: 0</div>
+            <button class="btn-restart" onclick="Game.restart()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * BLOCK BLAST PRO - CORE ENGINE
+ * Developer: Furkan Game Engine 2026
+ * Description: Professional grid-based puzzle game logic with particle physics and juice.
+ */
+
+// --- 1. CONFIGURATION & CONSTANTS ---
+const CONFIG = {
+    gridSize: 8,
+    canvasWidth: 380,
+    canvasHeight: 580,
+    cellSize: 44,
+    gap: 3,
+    dockY: 410,
+    animSpeed: 0.15,
+    colors: [
+        null,
+        { m: '#FF3B30', l: '#FF6961', d: '#C21807' }, // Red
+        { m: '#FF9500', l: '#FFB340', d: '#C97500' }, // Orange
+        { m: '#FFCC00', l: '#FFE066', d: '#CCA300' }, // Yellow
+        { m: '#34C759', l: '#73D98E', d: '#248A3D' }, // Green
+        { m: '#00C7FF', l: '#5CE0FF', d: '#008EBB' }, // Cyan
+        { m: '#007AFF', l: '#4D9FFF', d: '#0054B3' }, // Blue
+        { m: '#AF52DE', l: '#C880EA', dark: '#7E36A3' }, // Purple
+        { m: '#FF2D55', l: '#FF6B8B', dark: '#B31B38' }  // Pink
+    ],
+    shapes: [
+        [[1]], [[1,1]], [[1],[1]], [[1,1,1]], [[1],[1],[1]],
+        [[1,1,1,1]], [[1,1,1,1,1]], [[1,1],[1,1]], 
+        [[1,1,1],[1,1,1],[1,1,1]], // 3x3 Square
+        [[1,1],[1,0]], [[1,1],[0,1]], [[1,0],[1,1]], [[0,1],[1,1]], // L small
+        [[1,1,1],[1,0,0],[1,0,0]], [[1,1,1],[0,0,1],[0,0,1]], // L large
+        [[1,1,1],[0,1,0]], [[0,1,0],[1,1,1]], [[1,0],[1,1],[1,0]], // T shapes
+        [[1,0,0],[1,1,1],[0,0,1]], // Z shape
+        [[0,1,1],[1,1,0]], // S shape
+        [[1,1,1],[1,1,1]] // 2x3
+    ]
+};
+
+// --- 2. PARTICLE SYSTEM CLASS ---
+class Particle {
+    constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.vx = (Math.random() - 0.5) * 12;
+        this.vy = (Math.random() - 0.5) * 12;
+        this.size = Math.random() * 6 + 2;
+        this.life = 1.0;
+        this.gravity = 0.2;
+    }
+
+    update() {
+        this.vx *= 0.98;
+        this.vy += this.gravity;
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life -= 0.02;
+    }
+
+    draw(ctx) {
+        ctx.save();
+        ctx.globalAlpha = this.life;
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.roundRect(this.x, this.y, this.size, this.size, 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+// --- 3. SHAPE OBJECT CLASS ---
+class Shape {
+    constructor(index, matrix, colorIdx) {
+        this.matrix = matrix;
+        this.colorIdx = colorIdx;
+        this.id = Date.now() + Math.random();
+        
+        this.width = matrix[0].length;
+        this.height = matrix.length;
+        
+        // Dock position
+        const dockAreaWidth = CONFIG.canvasWidth / 3;
+        this.baseX = (index * dockAreaWidth) + (dockAreaWidth / 2) - (this.width * CONFIG.cellSize * 0.25);
+        this.baseY = CONFIG.dockY + 40 - (this.height * CONFIG.cellSize * 0.25);
+        
+        this.x = this.baseX;
+        this.y = this.baseY;
+        this.scale = 0.5;
+        this.isDragging = false;
+        this.isReturning = false;
+    }
+
+    update() {
+        if (this.isReturning) {
+            this.x += (this.baseX - this.x) * 0.2;
+            this.y += (this.baseY - this.y) * 0.2;
+            this.scale += (0.5 - this.scale) * 0.2;
+            if (Math.abs(this.x - this.baseX) < 1) {
+                this.x = this.baseX; this.y = this.baseY; this.isReturning = false;
+            }
+        }
+    }
+
+    draw(ctx) {
+        const size = CONFIG.cellSize * this.scale;
+        for (let r = 0; r < this.height; r++) {
+            for (let c = 0; c < this.width; c++) {
+                if (this.matrix[r][c]) {
+                    Game.drawBlock(ctx, this.x + c * size, this.y + r * size, size, this.colorIdx);
+                }
+            }
+        }
+    }
+}
+
+// --- 4. MAIN GAME ENGINE ---
+const Game = {
+    canvas: null,
+    ctx: null,
+    grid: [],
+    dock: [],
+    particles: [],
+    dragging: null,
+    dragOffset: { x: 0, y: 0 },
+    score: 0,
+    best: localStorage.getItem('fbBest') || 0,
+    isGameOver: false,
+    screenShake: 0,
+
+    init() {
+        this.canvas = document.getElementById('mainCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.canvas.width = CONFIG.canvasWidth;
+        this.canvas.height = CONFIG.canvasHeight;
+        
+        document.getElementById('best-val').innerText = this.best;
+        this.resetGrid();
+        this.fillDock();
+        this.setupListeners();
+        this.loop();
+    },
+
+    resetGrid() {
+        this.grid = Array(CONFIG.gridSize).fill().map(() => Array(CONFIG.gridSize).fill(0));
+    },
+
+    fillDock() {
+        this.dock = [];
+        for (let i = 0; i < 3; i++) {
+            const m = CONFIG.shapes[Math.floor(Math.random() * CONFIG.shapes.length)];
+            const c = Math.floor(Math.random() * (CONFIG.colors.length - 1)) + 1;
+            this.dock.push(new Shape(i, m, c));
+        }
+    },
+
+    drawBlock(ctx, x, y, size, colorIdx, alpha = 1) {
+        const color = CONFIG.colors[colorIdx];
+        const r = size * 0.15;
+        const s = size - CONFIG.gap;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        
+        // Main Body
+        ctx.fillStyle = color.m;
+        ctx.beginPath();
+        ctx.roundRect(x + CONFIG.gap/2, y + CONFIG.gap/2, s, s, r);
+        ctx.fill();
+
+        // 3D Highlight (Top Light)
+        ctx.fillStyle = color.l;
+        ctx.beginPath();
+        ctx.roundRect(x + CONFIG.gap/2 + 4, y + CONFIG.gap/2 + 4, s - 8, size * 0.15, r/2);
+        ctx.fill();
+
+        // 3D Shadow (Bottom Dark)
+        ctx.fillStyle = 'rgba(0,0,0,0.15)';
+        ctx.beginPath();
+        ctx.roundRect(x + CONFIG.gap/2, y + CONFIG.gap/2 + s - 6, s, 6, r);
+        ctx.fill();
+
+        ctx.restore();
+    },
+
+    setupListeners() {
+        const getPos = (e) => {
+            const rect = this.canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        };
+
+        const start = (e) => {
+            if (this.isGameOver) return;
+            const pos = getPos(e);
+            for (let s of this.dock) {
+                const w = s.width * CONFIG.cellSize * 0.5;
+                const h = s.height * CONFIG.cellSize * 0.5;
+                if (pos.x > s.x && pos.x < s.x + w && pos.y > s.y && pos.y < s.y + h) {
+                    this.dragging = s;
+                    s.isDragging = true;
+                    s.isReturning = false;
+                    s.scale = 1.0;
+                    this.dragOffset.x = (s.width * CONFIG.cellSize) / 2;
+                    this.dragOffset.y = CONFIG.cellSize * 1.5; // Offset to see under finger
+                    break;
+                }
+            }
+        };
+
+        const move = (e) => {
+            if (!this.dragging) return;
+            const pos = getPos(e);
+            this.dragging.x = pos.x - this.dragOffset.x;
+            this.dragging.y = pos.y - this.dragOffset.y;
+        };
+
+        const end = () => {
+            if (!this.dragging) return;
+            const { gX, gY, canPlace } = this.getPlacement(this.dragging);
+            
+            if (canPlace) {
+                this.placeShape(this.dragging, gX, gY);
+            } else {
+                this.dragging.isReturning = true;
+            }
+            this.dragging.isDragging = false;
+            this.dragging = null;
+        };
+
+        this.canvas.addEventListener('mousedown', start);
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
+        this.canvas.addEventListener('touchstart', (e) => { e.preventDefault(); start(e); }, {passive:false});
+        window.addEventListener('touchmove', (e) => { e.preventDefault(); move(e); }, {passive:false});
+        window.addEventListener('touchend', end);
+    },
+
+    getPlacement(shape) {
+        const gX = Math.round(shape.x / CONFIG.cellSize);
+        const gY = Math.round(shape.y / CONFIG.cellSize);
+        
+        if (gX < 0 || gY < 0 || gX + shape.width > CONFIG.gridSize || gY + shape.height > CONFIG.gridSize) {
+            return { gX, gY, canPlace: false };
+        }
+
+        for (let r = 0; r < shape.height; r++) {
+            for (let c = 0; c < shape.width; c++) {
+                if (shape.matrix[r][c] && this.grid[gY + r][gX + c] !== 0) {
+                    return { gX, gY, canPlace: false };
+                }
+            }
+        }
+        return { gX, gY, canPlace: true };
+    },
+
+    placeShape(shape, gX, gY) {
+        for (let r = 0; r < shape.height; r++) {
+            for (let c = 0; c < shape.width; c++) {
+                if (shape.matrix[r][c]) this.grid[gY + r][gX + c] = shape.colorIdx;
+            }
+        }
+        this.dock = this.dock.filter(s => s.id !== shape.id);
+        this.score += 10;
+        this.checkLines();
+        
+        if (this.dock.length === 0) this.fillDock();
+        this.checkGameOver();
+    },
+
+    checkLines() {
+        let rows = [], cols = [];
+        for (let r = 0; r < CONFIG.gridSize; r++) if (this.grid[r].every(v => v !== 0)) rows.push(r);
+        for (let c = 0; c < CONFIG.gridSize; c++) {
+            let full = true;
+            for (let r = 0; r < CONFIG.gridSize; r++) if (this.grid[r][c] === 0) full = false;
+            if (full) cols.push(c);
+        }
+
+        const totalCleared = rows.length + cols.length;
+        if (totalCleared > 0) {
+            this.screenShake = 10;
+            rows.forEach(r => {
+                for (let c = 0; c < CONFIG.gridSize; c++) {
+                    this.spawnParticles(c * CONFIG.cellSize, r * CONFIG.cellSize, this.grid[r][c]);
+                    this.grid[r][c] = 0;
+                }
+            });
+            cols.forEach(c => {
+                for (let r = 0; r < CONFIG.gridSize; r++) {
+                    if (this.grid[r][c] !== 0) {
+                        this.spawnParticles(c * CONFIG.cellSize, r * CONFIG.cellSize, this.grid[r][c]);
+                        this.grid[r][c] = 0;
+                    }
+                }
+            });
+
+            this.score += (totalCleared * 100) * totalCleared;
+            this.updateUI();
+            this.showComboEffect(totalCleared);
+        }
+    },
+
+    spawnParticles(x, y, colorIdx) {
+        const color = CONFIG.colors[colorIdx].m;
+        for (let i = 0; i < 6; i++) {
+            this.particles.push(new Particle(x + 20, y + 20, color));
+        }
+    },
+
+    showComboEffect(count) {
+        const el = document.getElementById('combo-text');
+        const msgs = ["GOOD!", "GREAT!", "AMAZING!", "PERFECT!", "UNBELIEVABLE!"];
+        el.innerText = msgs[Math.min(count - 1, 4)];
+        el.style.opacity = 1;
+        el.style.transform = "scale(1.2)";
+        setTimeout(() => {
+            el.style.opacity = 0;
+            el.style.transform = "scale(0.5)";
+        }, 1000);
+    },
+
+    updateUI() {
+        document.getElementById('score-val').innerText = this.score;
+        if (this.score > this.best) {
+            this.best = this.score;
+            document.getElementById('best-val').innerText = this.best;
+            localStorage.setItem('fbBest', this.best);
+        }
+    },
+
+    checkGameOver() {
+        // Herhangi bir dock parçasının sığabileceği yer var mı?
+        const possible = this.dock.some(s => {
+            for (let r = 0; r <= CONFIG.gridSize - s.height; r++) {
+                for (let c = 0; c <= CONFIG.gridSize - s.width; c++) {
+                    let canFit = true;
+                    for (let sr = 0; sr < s.height; sr++) {
+                        for (let sc = 0; sc < s.width; sc++) {
+                            if (s.matrix[sr][sc] && this.grid[r + sr][c + sc] !== 0) canFit = false;
+                        }
+                    }
+                    if (canFit) return true;
+                }
+            }
+            return false;
+        });
+
+        if (!possible && this.dock.length > 0) {
+            this.isGameOver = true;
+            document.getElementById('final-score').innerText = `Final Score: ${this.score}`;
+            document.getElementById('game-over-screen').style.display = 'flex';
+        }
+    },
+
+    restart() {
+        this.resetGrid();
+        this.score = 0;
+        this.isGameOver = false;
+        this.updateUI();
+        this.fillDock();
+        document.getElementById('game-over-screen').style.display = 'none';
+    },
+
+    loop() {
+        this.ctx.clearRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
+
+        // Screen Shake Logic
+        this.ctx.save();
+        if (this.screenShake > 0) {
+            const dx = (Math.random() - 0.5) * this.screenShake;
+            const dy = (Math.random() - 0.5) * this.screenShake;
+            this.ctx.translate(dx, dy);
+            this.screenShake *= 0.9;
+        }
+
+        // Draw Empty Grid
+        for (let r = 0; r < CONFIG.gridSize; r++) {
+            for (let c = 0; c < CONFIG.gridSize; c++) {
+                this.ctx.fillStyle = '#262837';
+                this.ctx.beginPath();
+                this.ctx.roundRect(c * CONFIG.cellSize + 1, r * CONFIG.cellSize + 1, CONFIG.cellSize - 2, CONFIG.cellSize - 2, 6);
+                this.ctx.fill();
+                if (this.grid[r][c] !== 0) {
+                    this.drawBlock(this.ctx, c * CONFIG.cellSize, r * CONFIG.cellSize, CONFIG.cellSize, this.grid[r][c]);
+                }
+            }
+        }
+
+        // Ghost Preview
+        if (this.dragging) {
+            const { gX, gY, canPlace } = this.getPlacement(this.dragging);
+            if (canPlace) {
+                this.dragging.matrix.forEach((row, r) => row.forEach((val, c) => {
+                    if (val) this.drawBlock(this.ctx, (gX + c) * CONFIG.cellSize, (gY + r) * CONFIG.cellSize, CONFIG.cellSize, this.dragging.colorIdx, 0.3);
+                }));
+            }
+        }
+
+        // Particles
+        this.particles = this.particles.filter(p => p.life > 0);
+        this.particles.forEach(p => { p.update(); p.draw(this.ctx); });
+
+        // Dock Shapes
+        this.dock.forEach(s => { s.update(); s.draw(this.ctx); });
+
+        this.ctx.restore();
+        requestAnimationFrame(() => this.loop());
+    }
+};
+
+// Start the engine
+Game.init();
+</script>
+</body>
+</html>
